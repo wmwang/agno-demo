@@ -19,6 +19,12 @@ class Settings:
     demo_mode: str = os.getenv("DEMO_MODE", "auto").lower()
     model_provider: str = os.getenv("MODEL_PROVIDER", "openai").lower()
     model_id: str = os.getenv("MODEL_ID", "")
+    openai_base_url: str = os.getenv("OPENAI_BASE_URL", "")
+
+    azure_openai_endpoint: str = os.getenv("AZURE_OPENAI_ENDPOINT", "")
+    azure_openai_api_key: str = os.getenv("AZURE_OPENAI_API_KEY", "")
+    azure_openai_deployment: str = os.getenv("AZURE_OPENAI_DEPLOYMENT", "")
+    azure_openai_api_version: str = os.getenv("AZURE_OPENAI_API_VERSION", "2024-10-21")
 
     azure_devops_org: str = os.getenv("AZURE_DEVOPS_ORG", "")
     azure_devops_project: str = os.getenv("AZURE_DEVOPS_PROJECT", "")
@@ -41,9 +47,20 @@ def get_settings() -> Settings:
 
 
 def build_model(provider: str | None = None, model_id: str | None = None) -> Any:
-    """Instantiate an Agno chat model based on MODEL_PROVIDER and MODEL_ID."""
+    """Instantiate an Agno chat model based on MODEL_PROVIDER, MODEL_ID, and optional endpoint."""
     settings = get_settings()
     prov = (provider or settings.model_provider).lower()
+
+    if prov in ("azure", "azure_openai"):
+        from agno.models.azure import AzureOpenAI
+
+        return AzureOpenAI(
+            id=model_id or settings.model_id or settings.azure_openai_deployment or "gpt-4o-mini",
+            api_key=settings.azure_openai_api_key or None,
+            azure_endpoint=settings.azure_openai_endpoint or None,
+            azure_deployment=settings.azure_openai_deployment or None,
+            api_version=settings.azure_openai_api_version,
+        )
 
     if prov == "anthropic":
         from agno.models.anthropic import Claude
@@ -55,7 +72,12 @@ def build_model(provider: str | None = None, model_id: str | None = None) -> Any
 
         return Gemini(id=model_id or settings.model_id or "gemini-2.5-flash")
 
-    # Default: OpenAI
+    # Default: OpenAI or any OpenAI-compatible endpoint (Ollama, vLLM, LiteLLM, internal proxy)
     from agno.models.openai import OpenAIChat
 
-    return OpenAIChat(id=model_id or settings.model_id or "gpt-4o-mini")
+    kwargs: dict[str, Any] = {
+        "id": model_id or settings.model_id or "gpt-4o-mini",
+    }
+    if settings.openai_base_url:
+        kwargs["base_url"] = settings.openai_base_url
+    return OpenAIChat(**kwargs)
