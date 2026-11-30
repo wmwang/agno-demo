@@ -1,143 +1,117 @@
-# Agno AgentOS Demo: Azure DevOps PBI x OpenCode
+# Agno AgentOS AI SDLC Demo: Azure DevOps PBI x OpenCode x PR Review
 
-這是一個可直接攜帶、在任何電腦上快速安裝與展示的 **Agno AgentOS** Demo Repository。
-展示如何透過 **Agno** 建立多 Agent 協作團隊，並使用 **AgentOS** 將其封裝為標準 FastAPI 服務與 Control Plane，完成：
+這是一個可直接攜帶、在任何電腦（**Mac / Linux / Windows**，含**公司內網離線倉庫環境**）快速安裝與展示的 **Agno AgentOS** Demo Repository。
 
-> **從 Azure DevOps 抓取 PBI 工單 -> 分析需求與驗收條件 -> 派送給 OpenCode 實作並跑測試 -> 回寫進度到 Azure DevOps**
+展示如何透過 **Agno** 與 **AgentOS** 打造完整的 **AI SDLC** 自動化服務：
+1. **PBI-to-OpenCode Team（動態多 Agent 協作 + 團隊 Skill）**：從 Azure DevOps 抓取 PBI -> 派送 OpenCode 實作 -> 跑測試 -> 回寫進度。
+2. **Deterministic PBI Delivery Workflow（確定性流程引擎）**：`Fetch PBI` -> `OpenCode + Pytest 重試迴圈 (Loop, max 3)` -> `回寫 PBI`，固定步驟不浪費 LLM Token。
+3. **Multi-Agent PR Review Gate（平行審查閘門）**：同一個 PR Diff 同時交給 **Code Quality**、**Security Auditor**、**Ops/SRE Readiness** 三位專家平行審查並產出報告。
 
 ---
 
-## 1. Agno 與 AgentOS 核心概念
+## 1. 專案結構
 
-很多團隊剛接觸 Agno 時會混淆 **Agno SDK** 與 **AgentOS**，可以這樣理解：
-
-| 層級 | 角色 | 在本 Demo 中的對應 |
-| :--- | :--- | :--- |
-| **Agno SDK** | 定義 Agent、Team、Tools、Memory 與 DB | `src/agno_demo/agents.py`、`src/agno_demo/tools/` |
-| **AgentOS Runtime** | 把 Agents / Teams 自動封裝成 FastAPI REST API + Session 持久化 + Tracing | `src/agno_demo/app.py`（預設跑在 `http://localhost:7777`） |
-| **AgentOS Control Plane** | 官方 Web UI（`https://os.agno.com`），連線到本地或雲端 AgentOS 進行對話、除錯、看 Session 與 Trace | 連線到 `http://localhost:7777` 即可即時操作 |
-
-### 架構流程圖
-
-```mermaid
-flowchart LR
-    U["User / AgentOS UI (os.agno.com)"] --> OS["AgentOS FastAPI Server (:7777)"]
-    OS --> Team["PBI-to-OpenCode Delivery Team"]
-    Team --> A1["Agent 1: Azure DevOps PBI Analyst"]
-    Team --> A2["Agent 2: OpenCode Implementation Engineer"]
-    A1 <--> ADO["Azure DevOps REST API / Mock PBI"]
-    A2 <--> OC["OpenCode CLI (opencode run) / Mock"]
-    OC <--> WS["Target Workspace (sample_workspace/)"]
+```text
+agno-demo/
+├── pyproject.toml                  # 套件管理 (agno[os], fastapi, pytest...)
+├── .env.example                    # LLM Endpoint / Azure DevOps / OpenCode / Telemetry 設定範本
+├── demo_cli.py                     # CLI 展示腳本（支援 --list / --dry-run / full team）
+├── skills/
+│   └── pbi-delivery-sop/SKILL.md   # 團隊標準作業規範 Skill（由 Agno Skills 載入）
+├── scripts/
+│   ├── setup.sh                    # Mac / Linux 安裝腳本（支援 --pip / --with-opencode）
+│   └── setup.ps1                   # Windows PowerShell 安裝腳本（支援 -UsePip / -WithOpenCode）
+├── src/agno_demo/
+│   ├── config.py                   # 支援 OpenAI / Azure OpenAI / 自訂 OPENAI_BASE_URL / Anthropic / Gemini
+│   ├── agents.py                   # PBI Analyst, OpenCode Engineer, Delivery Team, PR Review Team
+│   ├── workflows.py                # 確定性 PBI Delivery Workflow (Step + Loop)
+│   ├── app.py                      # Agno AgentOS FastAPI 伺服器入口 (:7777)
+│   └── tools/
+│       ├── azure_devops.py         # Azure DevOps REST API v7.1 + Mock PBI Toolkit
+│       ├── opencode_runner.py      # OpenCode CLI (opencode run) + Pytest 驗證 Toolkit
+│       └── pr_review.py            # PR Diff 與審查回覆 Toolkit (含範例 PR #42, #43)
+├── sample_workspace/               # 給 OpenCode 實作修改用的範例目標專案
+└── tests/
+    └── test_demo.py                # 工具、Workflow 與 AgentOS FastAPI 端點測試
 ```
 
 ---
 
-## 2. 三分鐘快速安裝與啟動（任何電腦通用）
+## 2. 快速安裝（支援公司內網 / 無外網環境）
 
-### 前置需求
-- Python 3.11+（建議使用 [`uv`](https://docs.astral.sh/uv/)，一鍵管理環境與套件）
-- （選用）LLM API Key：`OPENAI_API_KEY`、`ANTHROPIC_API_KEY` 或 `GOOGLE_API_KEY`
-- （選用）真實連線才需要：Azure DevOps PAT 與 [`opencode`](https://opencode.ai) CLI
-
-### Step 1: Clone 並安裝相依套件
-
+### Mac / Linux
 ```bash
 git clone https://github.com/wmwang/agno-demo.git
 cd agno-demo
 
-# Mac / Linux 一鍵安裝：
+# 有 uv 且可連 PyPI/鏡像：
 ./scripts/setup.sh
 
-# 或手動使用 uv（Windows / Mac / Linux 皆可）：
-uv sync --extra providers --extra dev
-cp .env.example .env
+# 公司內網（使用本機已設定好的 pip 內部倉庫，不連外網）：
+./scripts/setup.sh --pip
 ```
 
-### Step 2: 驗證環境（不需任何 API Key 即可跑通）
+### Windows (PowerShell)
+```powershell
+git clone https://github.com/wmwang/agno-demo.git
+cd agno-demo
 
-```bash
-# 1. 執行單元與 AgentOS API 測試
-OPENAI_API_KEY=sk-test uv run pytest -v
+# 有 uv：
+.\scripts\setup.ps1
 
-# 2. 執行無 LLM Key 的端到端流程 Dry-Run（使用內建 Mock PBI 與 Mock OpenCode）
-uv run python demo_cli.py --list
-uv run python demo_cli.py --pbi 101 --dry-run
+# 公司內網（使用本機已設定好的 pip 內部倉庫，不連外網）：
+.\scripts\setup.ps1 -UsePip
 ```
+
+> 若要同時透過內部 npm 倉庫安裝 OpenCode CLI，可加上 `--with-opencode`（Mac/Linux）或 `-WithOpenCode`（Windows）。
 
 ---
 
-## 3. Demo 展示方式
+## 3. 驗證與 Demo 展示
 
-### 方式 A：啟動 AgentOS Server + 連接 `os.agno.com` Control Plane（最推薦團隊 Demo）
-
-1. 在 `.env` 中填入任一 LLM API Key（例如 `OPENAI_API_KEY=sk-...`，或切換 `MODEL_PROVIDER=anthropic` / `google`）。
-2. 啟動 AgentOS：
-   ```bash
-   uv run python -m agno_demo.app
-   ```
-3. 啟動後可打開以下端點：
-   - Swagger API 文件：`http://localhost:7777/docs`
-   - 系統健康檢查：`http://localhost:7777/health`
-   - 已註冊的 Agents / Teams 設定：`http://localhost:7777/config`
-4. **連接 Web Control Plane**：
-   - 開啟 [https://os.agno.com](https://os.agno.com) 並登入
-   - 點擊 **Add new OS** -> 選擇 **Local** -> 輸入 `http://localhost:7777`
-   - 即可在瀏覽器中直接對 **PBI-to-OpenCode Delivery Team** 下達指令，例如：
-     > *"請幫我查看目前有哪些 PBI，並挑出 PBI #101 交給 OpenCode 實作與驗證測試。"*
-
-### 方式 B：命令列直接執行 Agno Team
-
+### Step 1: 跑測試與無 LLM Key 的 Dry-Run
 ```bash
-uv run python demo_cli.py --pbi 101
+# Mac / Linux
+OPENAI_API_KEY=sk-test .venv/bin/pytest -v
+.venv/bin/python demo_cli.py --pbi 101 --dry-run
+
+# Windows PowerShell
+$env:OPENAI_API_KEY="sk-test"; .\.venv\Scripts\pytest.exe -v
+.\.venv\Scripts\python.exe demo_cli.py --pbi 101 --dry-run
 ```
 
----
-
-## 4. 切換 Mock 模式 vs 真實 Azure DevOps + OpenCode
-
-本專案透過 `.env` 中的 `DEMO_MODE` 控制運作模式（預設為 `auto`）：
-
-| `DEMO_MODE` | Azure DevOps 行為 | OpenCode 行為 | 適用情境 |
-| :--- | :--- | :--- | :--- |
-| `auto`（預設） | 有設定 `AZURE_DEVOPS_PAT` 就打真實 API，否則用 Mock PBI (`101`, `102`, `103`) | 本機找得到 `opencode` 就真跑 `opencode run`，否則模擬執行 | 本機開發 / 漸進式串接 |
-| `mock` | 永遠使用內建 Mock PBI | 永遠模擬 OpenCode 執行 | 簡報 / 上台 Demo（保證不翻車） |
-| `live` | 強制要求真實 Azure DevOps 連線 | 強制要求本機已安裝 `opencode` CLI | 真實整合驗證 |
-
-### 串接真實 Azure DevOps 與 OpenCode 設定範例
-
-在 `.env` 中填入：
-
+### Step 2: 設定 `.env` 中的 LLM Endpoint（內網可用）
+編輯 `.env`（可選 OpenAI、Azure OpenAI 或任何內網 OpenAI-compatible Gateway）：
 ```env
-DEMO_MODE=live
-AZURE_DEVOPS_ORG=你的組織名稱
-AZURE_DEVOPS_PROJECT=你的專案名稱
-AZURE_DEVOPS_PAT=你的_Personal_Access_Token
+MODEL_PROVIDER=openai
+MODEL_ID=gpt-4o-mini
+OPENAI_API_KEY=你的key
+# 內網 LLM Gateway / Ollama / vLLM：
+# OPENAI_BASE_URL=http://your-internal-llm-gateway/v1
 
-OPENCODE_WORKSPACE=./sample_workspace
-# 若要指定 OpenCode 使用的模型：
-# OPENCODE_MODEL=anthropic/claude-sonnet-4-5
+AGNO_TELEMETRY=false
 ```
+
+### Step 3: 啟動 AgentOS 服務
+```bash
+# Mac / Linux
+.venv/bin/python -m agno_demo.app
+
+# Windows
+.\.venv\Scripts\python.exe -m agno_demo.app
+```
+
+啟動後可直接使用：
+- **本地 Swagger UI（內網離線可用）**：`http://localhost:7777/docs`
+- **完整 OpenAPI Spec**：`http://localhost:7777/openapi.json`
+- **Agno Control Plane（需外網時）**：打開 `https://os.agno.com` -> Add Local OS -> `http://localhost:7777`
 
 ---
 
-## 5. 專案結構
+## 4. 三大展示場景（可在 `/docs` 或 UI 直接觸發）
 
-```text
-agno-demo/
-├── pyproject.toml                  # 套件與 uv 相依管理 (agno[os], fastapi, pytest...)
-├── .env.example                    # 環境變數範本
-├── demo_cli.py                     # CLI 展示腳本（支援 --list / --dry-run / full team）
-├── scripts/setup.sh                # 一鍵安裝腳本
-├── src/agno_demo/
-│   ├── config.py                   # 環境設定與 Multi-Provider Model Factory
-│   ├── agents.py                   # PBI Analyst, OpenCode Engineer 與 Delivery Team
-│   ├── app.py                      # Agno AgentOS FastAPI 伺服器入口
-│   └── tools/
-│       ├── azure_devops.py         # Azure DevOps REST API v7.1 + Mock PBI Toolkit
-│       └── opencode_runner.py      # OpenCode CLI (opencode run) + Pytest 驗證 Toolkit
-├── sample_workspace/               # 給 OpenCode 實作修改用的範例目標專案
-│   ├── app.py
-│   └── tests/test_app.py
-└── tests/
-    └── test_demo.py                # 工具與 AgentOS FastAPI 端點測試
-```
+| 場景 | AgentOS ID | 展示重點 |
+| :--- | :--- | :--- |
+| **1. PBI 自動實作團隊** | `teams/pbi-opencode-team` | 輸入 *"請處理 PBI #101"* -> 載入 `pbi-delivery-sop` Skill -> 抓 PBI -> 派送 OpenCode -> 跑 pytest -> 回寫 PBI 留言 |
+| **2. 確定性 PBI Workflow** | `workflows/pbi-delivery-workflow` | 輸入 `"101"` -> 確定性 `Step` + `Loop`（測試失敗自動重試最多 3 次）-> 回寫 PBI |
+| **3. Multi-Agent PR Review** | `teams/pr-review-team` | 輸入 *"請審查 PR #42"* -> Code Quality、Security Auditor（會抓出硬編碼密鑰）、Ops Reviewer（會抓出漏設 Timeout）平行審查並彙整報告 |

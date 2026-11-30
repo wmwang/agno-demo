@@ -1,4 +1,4 @@
-"""Agno AgentOS entrypoint for the Azure DevOps PBI x OpenCode demo."""
+"""Agno AgentOS entrypoint for the AI SDLC (Azure DevOps PBI x OpenCode) demo."""
 
 from __future__ import annotations
 
@@ -11,10 +11,13 @@ from agno_demo.agents import (
     create_opencode_engineer_agent,
     create_pbi_analyst_agent,
     create_pbi_to_opencode_team,
+    create_pr_review_team,
 )
 from agno_demo.config import build_model, get_settings
 from agno_demo.tools.azure_devops import AzureDevOpsTools
 from agno_demo.tools.opencode_runner import OpenCodeTools
+from agno_demo.tools.pr_review import PRReviewTools
+from agno_demo.workflows import create_pbi_delivery_workflow
 
 
 def create_agent_os(
@@ -29,6 +32,7 @@ def create_agent_os(
 
     azure_tools = AzureDevOpsTools(demo_mode=demo_mode)
     opencode_tools = OpenCodeTools(demo_mode=demo_mode)
+    pr_tools = PRReviewTools()
 
     pbi_analyst = create_pbi_analyst_agent(model=resolved_model, db=db, azure_tools=azure_tools)
     opencode_engineer = create_opencode_engineer_agent(
@@ -40,15 +44,25 @@ def create_agent_os(
         pbi_analyst=pbi_analyst,
         opencode_engineer=opencode_engineer,
     )
+    pr_review_team = create_pr_review_team(model=resolved_model, db=db, pr_tools=pr_tools)
+    pbi_workflow = create_pbi_delivery_workflow(
+        db=db,
+        azure_tools=azure_tools,
+        opencode_tools=opencode_tools,
+    )
 
     return AgentOS(
         id="azure-opencode-demo",
-        name="Azure DevOps x OpenCode AgentOS",
-        description="Agno AgentOS demo: fetch Azure DevOps PBIs and dispatch implementation to OpenCode.",
-        version="0.1.0",
+        name="AI SDLC AgentOS (Azure DevOps x OpenCode)",
+        description=(
+            "Agno AgentOS demo for DevOps/Dev/SRE: PBI-to-OpenCode Team, "
+            "Multi-Agent PR Review Gate, and Deterministic PBI Delivery Workflow."
+        ),
+        version="0.2.0",
         db=db,
         agents=[pbi_analyst, opencode_engineer],
-        teams=[delivery_team],
+        teams=[delivery_team, pr_review_team],
+        workflows=[pbi_workflow],
     )
 
 
