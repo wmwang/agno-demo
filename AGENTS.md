@@ -2,6 +2,7 @@
 
 This repository is an **Agno (`agno==3.2.1`) + AgentOS** AI SDLC demo for DevOps, Development, and SRE teams.
 If you are an internal coding agent without internet access, read [docs/AGNO_AGENTOS_GUIDE.md](docs/AGNO_AGENTOS_GUIDE.md) first for verified `agno==3.2.1` imports, `AgentOS` APIs, `Workflow` patterns, and `opencode run` usage.
+If you are implementing the VB.NET → Java Spring Boot migration workflow, follow [docs/VBNET_TO_SPRINGBOOT_MIGRATION_PLAN.md](docs/VBNET_TO_SPRINGBOOT_MIGRATION_PLAN.md).
 
 ## Key Commands
 - Run tests (no real API key needed): `OPENAI_API_KEY=sk-test .venv/bin/pytest -v` (Windows: `$env:OPENAI_API_KEY="sk-test"; .\.venv\Scripts\pytest.exe -v`)
